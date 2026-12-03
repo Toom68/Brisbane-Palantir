@@ -7,7 +7,12 @@ Map-based ops console aggregating every Brisbane open dataset we can find, plus 
 - `server/` — Fastify API on port 8787 (`npm run dev:server`). `src/index.ts` mounts providers from `src/providers/<name>/index.ts`.
   Each provider implements `Provider` (`src/lib/provider.ts`): `catalog()` returns `LayerEntry[]`, `routes(app)` registers routes under `/api/<name>/...`, optional `init()`.
   Helpers: `src/lib/http.ts` (`fetchJson`, `fetchWithTimeout`, `TtlCache`), `src/lib/paths.ts` (`dataPath()` -> `data/`).
-- `web/` — Vite + React + MapLibre GL client on port 5173 (`npm run dev:web`), proxies `/api` to 8787.
+  Providers: `transit` (TransLink GTFS + GTFS-RT), `feeds` (live feeds), `bcc` (BCC ODS + ArcGIS Hub), `qld` (QLD Gov, ABS,
+  Digital Atlas, data.gov.au, OSM), `intel` (SEQ councils, QPS crime, ACMA, Wikidata, OSM POIs, iNaturalist),
+  `fusion` (entity/ontology layer: dossiers, links, event stream, SITREP, search, place/AOI analysis — built on the others via in-process requests).
+- `web/` — Vite + React + MapLibre GL client on port 5173 (`npm run dev:web`), proxies `/api` to 8787 (override with `API_TARGET`).
+  Entity-centric shell: apps BRIEF/MAP/EVENTS/GRAPH/CASES/DATA (`src/apps`), omnibox + banner (`src/shell`), dossiers (`src/dossier`).
+  Dev-only fusion mock (`src/dev/fusionMock.ts`) kicks in only under `npm run dev` when fusion is unreachable; `?nomock` disables it.
 - `scripts/<source>/` — offline harvesters that write into `data/` (gitignored).
 - `data/` — generated data. NOT committed.
 
@@ -27,4 +32,6 @@ Map-based ops console aggregating every Brisbane open dataset we can find, plus 
   `GET /api/cache/status`, `POST /api/cache/refresh` (forces re-download of all cached entries).
 - BCC Opendatasoft API (data.brisbane.qld.gov.au) is rate-limited to 5,000 calls/day per IP: prefer BCC's ArcGIS
   FeatureServers (services2.arcgis.com/dEKgZETqwmDAh1rP, no quota, CORS *) for geometry; use ODS for catalog + tables, cached.
-- Layer ids are namespaced: `bcc:<dataset_id>`, `transit:*`, `live:*`, `qld:*`.
+- Layer ids are namespaced: `bcc:<dataset_id>`, `bcc:hub:*`, `transit:*`, `live:*`, `qld:*`, `intel:*`, `fusion:*`.
+- Verification: `npm run typecheck && npm run build`, then `npm start` and check `/api/health`, `/api/catalog`, `/api/fusion/brief`.
+- Restart the server after `npm run build` if it was started before (static assets are registered at boot).

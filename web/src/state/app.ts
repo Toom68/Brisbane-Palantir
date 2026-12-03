@@ -35,7 +35,10 @@ export type Selection =
   | { type: 'stop'; stopId: string; name?: string; lngLat?: [number, number] }
   | null;
 
-export type LeftTab = 'layers' | 'transit' | 'alerts';
+export type LeftTab = 'ops' | 'transit' | 'alerts';
+export type AppView = 'map' | 'brief' | 'events' | 'graph' | 'cases' | 'data';
+/** Apps that render as a side panel over the live map (vs full-screen workspaces). */
+export const PANEL_APPS: AppView[] = ['map', 'events', 'data'];
 
 export interface TableTarget {
   layerId: string;
@@ -50,6 +53,7 @@ export interface AppState {
   active: ActiveLayer[];
   status: Record<string, LayerStatus>;
   selection: Selection;
+  view: AppView;
   leftTab: LeftTab;
   leftOpen: boolean;
   basemap: BasemapId;
@@ -73,7 +77,8 @@ export const app = createStore<AppState>({
   active: DEFAULT_ACTIVE,
   status: {},
   selection: null,
-  leftTab: 'layers',
+  view: 'brief',
+  leftTab: 'ops',
   leftOpen: true,
   basemap: 'dark',
   buildings3d: false,
@@ -137,6 +142,15 @@ export function moveActive(id: string, dir: -1 | 1) {
 
 export function clearActive() {
   app.set({ active: [] });
+}
+
+export function setView(view: AppView) {
+  app.set({ view });
+}
+
+/** Is the map visible to the user right now (panel apps keep it on screen)? */
+export function mapVisible() {
+  return PANEL_APPS.includes(app.get().view);
 }
 
 export function openTable(layerId: string, source: 'records' | 'features') {

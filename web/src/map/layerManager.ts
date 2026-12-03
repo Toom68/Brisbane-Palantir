@@ -1,4 +1,4 @@
-import type { FeatureCollection } from 'geojson';
+import type { FeatureCollection, Geometry } from 'geojson';
 import type {
   ExpressionSpecification,
   FilterSpecification,
@@ -13,7 +13,10 @@ import { layerColor } from '../lib/color.ts';
 import { featureTitle } from '../lib/format.ts';
 import { createLimiter, isAbort } from '../lib/limiter.ts';
 import { watch } from '../lib/store.ts';
-import { app, isTabular, setStatus, type ActiveLayer, type PickedFeature } from '../state/app.ts';
+import { app, isTabular, setStatus, type ActiveLayer } from '../state/app.ts';
+import type { PickRef } from '../state/dossier.ts';
+import { openEntity } from '../state/nav.ts';
+import { entityTypeForLayer } from '../lib/entity.ts';
 import { CUSTOM_LAYERS } from '../state/catalog.ts';
 import type { CatalogEntry } from '../types.ts';
 import { mapCtl, tooltipHtml } from './controller.ts';
@@ -566,7 +569,7 @@ class LayerManager {
       return true;
     }
     const seen = new Set<string>();
-    const items: PickedFeature[] = [];
+    const picks: PickRef[] = [];
     const s = app.get();
     // keep active-layer order (top first)
     const rank = new Map(s.active.map((a, i) => [a.id, i]));
@@ -578,31 +581,32 @@ class LayerManager {
     for (const f of sorted) {
       const layerId = mapCtl.interactiveInfo(f.layer.id)?.layerId;
       if (!layerId) continue;
-      const key = `${f.source}#${f.id ?? JSON.stringify(f.properties)}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const dedupe = `${f.source}#${f.id ?? JSON.stringify(f.properties)}`;
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
       const rt = this.runtimes.get(layerId);
       const entry = rt?.entry ?? s.catalogById.get(layerId);
       const orig = originalFeature(rt?.data, f);
       const props = (orig?.properties ?? f.properties ?? {}) as Record<string, unknown>;
-      items.push({
-        layerId,
-        layerTitle: entry?.title ?? layerId,
-        color: rt?.color ?? '#22d3ee',
-        title: featureTitle(props, entry?.title ?? 'Feature'),
-        properties: props,
-        geometry: orig?.geometry ?? (f.geometry as PickedFeature['geometry']) ?? null,
+      const geom = orig?.geometry ?? (f.geometry as Geometry | null) ?? null;
+      const pos: [number, number] = geom?.type === 'Point' ? [geom.coordinates[0], geom.coordinates[1]] : lngLat;
+      const type = entityTypeForLayer(layerId);
+      // Fusion feature ids: "<layerId>|<featureId>", or "<layerId>|@<lon>,<lat>" when the feature has no own id.
+      const own = orig?.id ?? props.id ?? props.objectid ?? props.OBJECTID;
+      const fk = own != null && own !== '' ? String(own) : `@${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`;
+      const id = type === 'feature' ? `${layerId}|${fk}` : type === 'vehicle' ? String(props.id ?? fk) : fk;
+      const layerTitle = entry?.title ?? layerId;
+      picks.push({
+        ref: { type, id, title: featureTitle(props, layerTitle), subtitle: layerTitle, lon: pos[0], lat: pos[1], layerId },
+        props: { ...props, __geometry: geom },
+        color: rt?.color,
+        layerTitle,
       });
-      if (items.length >= 50) break;
+      if (picks.length >= 50) break;
     }
-    if (!items.length) return false;
-    // Generic TransLink vehicle sub-layers (e.g. transit:vehicles-rail) open the vehicle inspector.
-    const top = items[0];
-    if (top.layerId.startsWith('transit:vehicles') && top.properties.id != null && top.properties.mode) {
-      app.set({ selection: { type: 'vehicle', id: String(top.properties.id) } });
-      return true;
-    }
-    app.set({ selection: { type: 'features', lngLat, items, index: 0 } });
+    if (!picks.length) return false;
+    const top = picks[0];
+    openEntity(top.ref, { props: top.props, picks: picks.length > 1 ? picks : undefined, fly: false, track: top.ref.type === 'vehicle' });
     return true;
   }
 }

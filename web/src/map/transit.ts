@@ -4,9 +4,10 @@ import { api, HttpError, poll } from '../api.ts';
 import { normalizeHex } from '../lib/color.ts';
 import { fmtDelay, toMs } from '../lib/time.ts';
 import { watch } from '../lib/store.ts';
-import { app, select, setStatus } from '../state/app.ts';
+import { app, mapVisible, setStatus } from '../state/app.ts';
+import { openEntity } from '../state/nav.ts';
 import { emptyCounts, transit } from '../state/transit.ts';
-import type { StopProps, TransitMode, VehicleCollection, VehicleProps } from '../types.ts';
+import type { EntityRef, StopProps, TransitMode, VehicleCollection, VehicleProps } from '../types.ts';
 import { ANCHOR_TOP, mapCtl, tooltipHtml } from './controller.ts';
 import { bboxOf, bearingDeg, distanceM, emptyFC } from './geo.ts';
 import { ICON_PIXEL_RATIO, MODE_COLORS, drawVehicleIcon, vehicleIconId } from './icons.ts';
@@ -63,6 +64,8 @@ class TransitController {
     mapCtl.onClickKind(['vehicle'], (_k, feats) => {
       const id = feats[0].properties?.id;
       if (id == null) return false;
+      const ref = this.vehicleRef(String(id));
+      openEntity(ref, { track: true, fly: false });
       this.selectVehicle(String(id), true);
       return true;
     });
@@ -71,7 +74,10 @@ class TransitController {
       const g = feats[0].geometry;
       const pos = g.type === 'Point' ? (g.coordinates as [number, number]) : lngLat;
       if (!p.stopId) return false;
-      select({ type: 'stop', stopId: String(p.stopId), name: p.name ?? p.stopName, lngLat: pos });
+      openEntity(
+        { type: 'stop', id: String(p.stopId), title: String(p.name ?? p.stopName ?? p.stopId), subtitle: p.code ? `Stop ${p.code}` : 'Stop', lon: pos[0], lat: pos[1], layerId: STOPS },
+        { props: p as Record<string, unknown>, fly: false },
+      );
       return true;
     });
 
@@ -86,6 +92,7 @@ class TransitController {
     watch(app, (s) => s.transitRoute, (r) => this.onRoute(r));
     watch(app, (s) => s.selection, (sel, prev) => this.onSelection(sel, prev));
     watch(app, (s) => s.following, (f) => f && this.kick());
+    watch(app, (s) => s.view, () => this.kick());
 
     // ancillary feeds for panels/KPIs
     poll(async (signal) => {
@@ -490,6 +497,7 @@ class TransitController {
 
   private frame(_t: number) {
     this.raf = 0;
+    if (!mapVisible()) return; // resumed by the view watcher
     const now = performance.now();
     let animating = false;
     for (const a of this.anims.values()) {
@@ -518,7 +526,7 @@ class TransitController {
     if (!force) {
       if (this.pushing) return;
       const v = this.activeEntry(VEH);
-      if (!v?.visible) return;
+      if (!v?.visible || !mapVisible()) return;
       // Sub-pixel motion at low zoom doesn't need 30 fps updates.
       const z = map.getZoom();
       const minGap = z < 11 ? 250 : z < 13 ? 100 : z < 15 ? 50 : 33;
@@ -567,13 +575,34 @@ class TransitController {
   }
 
   // ---------- selection ----------
+  /** Centre on a vehicle and optionally follow it (selection itself is driven by the active dossier). */
   selectVehicle(id: string, follow: boolean) {
-    app.set({ selection: { type: 'vehicle', id }, following: follow });
+    app.set({ following: follow });
     const a = this.anims.get(id);
     if (a) {
       const map = mapCtl.map;
       map.easeTo({ center: position(a, performance.now()), zoom: Math.max(map.getZoom(), 14.5), duration: 900 });
     }
+  }
+
+  /** Current (interpolated) position of a vehicle, if tracked. */
+  getPosition(id: string): [number, number] | null {
+    const a = this.anims.get(id);
+    return a ? position(a, performance.now()) : null;
+  }
+
+  vehicleRef(id: string): EntityRef {
+    const p = this.anims.get(id)?.props;
+    const pos = this.getPosition(id);
+    return {
+      type: 'vehicle',
+      id,
+      title: p ? `${p.routeShortName ?? ''}${p.headsign ? ` → ${p.headsign}` : ''}`.trim() || `Vehicle ${id}` : `Vehicle ${id}`,
+      subtitle: p ? `${p.mode} #${p.label ?? id}` : undefined,
+      lon: pos?.[0],
+      lat: pos?.[1],
+      layerId: VEH,
+    };
   }
 
   getVehicle(id: string) {

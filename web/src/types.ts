@@ -96,3 +96,10 @@ export interface FeedStatus {
   ok?: boolean;
   error?: string;
 }
+
+import type { Dossier as BaseDossier, IntelEvent as BaseEvent } from '../../shared/types.ts';
+export type { AreaReport, EntityLink, EntityRef, EntityType, Severity, SitRep } from '../../shared/types.ts';
+
+/** Fusion additions (optional fields beyond shared/types.ts). */
+export type IntelEvent = BaseEvent & { active?: boolean; ended?: number };
+export type Dossier = BaseDossier & { geometry?: import('geojson').Geometry | null };

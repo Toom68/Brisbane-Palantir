@@ -17,7 +17,7 @@ import { BUILDINGS_ATTRIBUTION, BUILDINGS_TILEJSON, basemapById, type Basemap } 
 
 setWorkerUrl(workerUrl);
 
-export type InteractiveKind = 'generic' | 'cluster' | 'vehicle' | 'stop' | 'tripStop';
+export type InteractiveKind = 'generic' | 'cluster' | 'vehicle' | 'stop' | 'tripStop' | 'event' | 'marker' | 'caseEntity' | 'aoi';
 
 export interface InteractiveLayer {
   kind: InteractiveKind;
@@ -44,6 +44,11 @@ class MapController {
   private raf = 0;
   private lastMouse: { x: number; y: number; lng: number; lat: number } | null = null;
   ready = false;
+  /** returns true while a modal map tool (e.g. AOI drawing) owns clicks */
+  clickGuard: (() => boolean) | null = null;
+  contextHandler: ((x: number, y: number, lngLat: [number, number]) => void) | null = null;
+  /** called when the user clicks empty map */
+  emptyClick: ((lngLat: [number, number]) => void) | null = null;
   /** false while a style swap is in progress */
   styleReady = false;
 
@@ -97,7 +102,16 @@ class MapController {
       this.lastMouse = null;
       this.clearHover();
     });
-    map.on('click', (e) => this.onClick(e.point, [e.lngLat.lng, e.lngLat.lat]));
+    map.on('click', (e) => {
+      if (this.clickGuard?.()) return;
+      this.onClick(e.point, [e.lngLat.lng, e.lngLat.lat]);
+    });
+    map.on('contextmenu', (e) => {
+      e.preventDefault();
+      if (this.clickGuard?.()) return;
+      const oe = e.originalEvent as MouseEvent;
+      this.contextHandler?.(oe.clientX, oe.clientY, [e.lngLat.lng, e.lngLat.lat]);
+    });
 
     // Generated icons are lazily created on demand (survives basemap switches).
     map.setMissingStyleImageResolver((id) => {
@@ -215,6 +229,7 @@ class MapController {
     const m = this.lastMouse;
     if (!m) return;
     this.coordsListener?.(m.lng, m.lat);
+    if (this.clickGuard?.()) return this.clearHover();
     const ids = this.interactiveIds();
     if (!ids.length) return this.clearHover();
     let feats: MapGeoJSONFeature[] = [];
@@ -293,15 +308,13 @@ class MapController {
       if (!byKind.has(k)) byKind.set(k, []);
       byKind.get(k)!.push(f);
     }
-    const order: InteractiveKind[] = ['vehicle', 'tripStop', 'stop', 'cluster', 'generic'];
+    const order: InteractiveKind[] = ['vehicle', 'event', 'marker', 'caseEntity', 'tripStop', 'stop', 'cluster', 'generic', 'aoi'];
     for (const k of order) {
       const list = byKind.get(k);
       if (!list?.length) continue;
       for (const h of this.clickHandlers) if (h.kinds.includes(k) && h.fn(k, list, lngLat)) return;
     }
-    // Clicked empty map: clear feature selection (keep vehicle/stop selections, they're explicit).
-    const sel = app.get().selection;
-    if (sel?.type === 'features') app.set({ selection: null });
+    this.emptyClick?.(lngLat);
   }
 
   interactiveInfo(styleLayerId: string) {

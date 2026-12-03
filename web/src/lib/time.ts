@@ -46,7 +46,7 @@ export const fmtDateTime = (ms: number) => dtFmt.format(ms);
 
 export function fmtAgo(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
-  if (s < 0) return 'in ' + fmtDuration(-s);
+  if (s < -120) return 'in ' + fmtDuration(-s);
   if (s < 5) return 'now';
   return fmtDuration(s) + ' ago';
 }

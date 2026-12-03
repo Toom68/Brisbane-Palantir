@@ -2,13 +2,14 @@ import { useStore } from '../lib/store.ts';
 import { BASEMAPS } from '../map/basemaps.ts';
 import { mapCtl } from '../map/controller.ts';
 import { app } from '../state/app.ts';
-import { Icon } from './Icon.tsx';
+import { ui } from '../state/ui.ts';
 
 export function MapToolbar() {
   const basemap = useStore(app, (s) => s.basemap);
   const b3d = useStore(app, (s) => s.buildings3d);
   const following = useStore(app, (s) => s.following);
   const selVehicle = useStore(app, (s) => s.selection?.type === 'vehicle');
+  const draw = useStore(ui, (s) => s.draw);
   const status = useStore(app, (s) => s.status);
   const zoomHidden = Object.entries(status).filter(([id, st]) => st.state === 'zoom' && id !== 'transit:stops');
   const minZ = zoomHidden.reduce((z, [, st]) => Math.min(z, st.minZoom ?? 99), 99);
@@ -23,16 +24,10 @@ export function MapToolbar() {
           ))}
         </div>
         <div className="seg">
-          <button className={b3d ? 'on' : ''} onClick={() => app.set({ buildings3d: !b3d })} title="3D buildings (extrusions from OpenStreetMap)">
+          <button className={b3d ? 'on' : ''} onClick={() => app.set({ buildings3d: !b3d })} title="3D buildings">
             3D
           </button>
-          <button
-            onClick={() => {
-              const m = mapCtl.map;
-              m.easeTo({ pitch: m.getPitch() > 5 ? 0 : 55, duration: 600 });
-            }}
-            title="Toggle pitch"
-          >
+          <button onClick={() => mapCtl.map.easeTo({ pitch: mapCtl.map.getPitch() > 5 ? 0 : 55, duration: 600 })} title="Toggle pitch">
             Tilt
           </button>
           <button onClick={() => mapCtl.map.easeTo({ bearing: 0, pitch: 0, duration: 600 })} title="Reset north & pitch">
@@ -42,6 +37,13 @@ export function MapToolbar() {
             CBD
           </button>
         </div>
+        <div className="seg">
+          {(['rect', 'polygon', 'circle'] as const).map((m) => (
+            <button key={m} className={draw === m ? 'on' : ''} onClick={() => ui.set({ draw: draw === m ? null : m })} title={`Draw ${m} AOI`}>
+              {m === 'rect' ? '▭' : m === 'polygon' ? '⬠' : '◯'}
+            </button>
+          ))}
+        </div>
       </div>
       {zoomHidden.length > 0 && (
         <button className="zoom-hint" onClick={() => mapCtl.map.easeTo({ zoom: minZ + 0.1 })} title={zoomHidden.map(([id]) => id).join('\n')}>
@@ -50,9 +52,9 @@ export function MapToolbar() {
       )}
       {following && selVehicle && (
         <div className="follow-pill">
-          <Icon name="follow" size={12} /> Tracking vehicle
+          ◉ Tracking vehicle
           <button className="icon-btn" title="Stop following" onClick={() => app.set({ following: false })}>
-            <Icon name="close" size={10} />
+            ×
           </button>
         </div>
       )}

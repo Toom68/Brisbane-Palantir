@@ -111,3 +111,35 @@ export function bearingDeg(a: [number, number], b: [number, number]) {
   const x = Math.cos(a[1] * toR) * Math.sin(b[1] * toR) - Math.sin(a[1] * toR) * Math.cos(b[1] * toR) * Math.cos((b[0] - a[0]) * toR);
   return (Math.atan2(y, x) / toR + 360) % 360;
 }
+
+/** Ray-casting point-in-polygon for a single ring. */
+export function pointInPolygon(pt: [number, number], ring: [number, number][] | number[][]): boolean {
+  let inside = false;
+  const [x, y] = pt;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i][0],
+      yi = ring[i][1],
+      xj = ring[j][0],
+      yj = ring[j][1];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+/** Geodesic-ish circle polygon (closed ring) around a centre, radius in metres. */
+export function circleRing(center: [number, number], radiusM: number, steps = 64): [number, number][] {
+  const [lon, lat] = center;
+  const dLat = radiusM / 111_320;
+  const dLon = radiusM / (111_320 * Math.cos((lat * Math.PI) / 180));
+  const ring: [number, number][] = [];
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    ring.push([lon + dLon * Math.cos(a), lat + dLat * Math.sin(a)]);
+  }
+  return ring;
+}
+
+export function fmtDistance(m: number | undefined | null): string {
+  if (m == null || !Number.isFinite(m)) return '';
+  return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 10_000 ? 1 : 0)} km`;
+}

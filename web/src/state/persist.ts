@@ -1,5 +1,5 @@
 import { watch } from '../lib/store.ts';
-import { app, type ActiveLayer, type BasemapId } from './app.ts';
+import { app, type ActiveLayer, type AppView, type BasemapId } from './app.ts';
 
 export interface ViewState {
   center: [number, number];
@@ -17,7 +17,9 @@ interface Persisted {
   active?: ActiveLayer[];
   basemap?: BasemapId;
   buildings3d?: boolean;
+  app?: AppView;
 }
+const VIEWS: AppView[] = ['map', 'brief', 'events', 'graph', 'cases', 'data'];
 
 let view: ViewState = DEFAULT_VIEW;
 
@@ -79,6 +81,8 @@ function parseHash(): Persisted | null {
   const b = p.get('base') as BasemapId | null;
   if (b && BASEMAPS.includes(b)) out.basemap = b;
   if (p.has('3d')) out.buildings3d = p.get('3d') === '1';
+  const v = p.get('app') as AppView | null;
+  if (v && VIEWS.includes(v)) out.app = v;
   return out;
 }
 
@@ -101,6 +105,8 @@ export function restore(): ViewState {
   if (src.active) patch.active = src.active;
   if (src.basemap) patch.basemap = src.basemap;
   if (src.buildings3d != null) patch.buildings3d = src.buildings3d;
+  // The app the user lands on comes only from the URL; fresh sessions greet with the BRIEF.
+  if (fromHash?.app) patch.view = fromHash.app;
   app.set(patch);
   return view;
 }
@@ -118,6 +124,7 @@ function write() {
   p.set('layers', encodeLayers(s.active));
   p.set('base', s.basemap);
   if (s.buildings3d) p.set('3d', '1');
+  p.set('app', s.view);
   // URLSearchParams would percent-encode our already-encoded ids twice; build manually.
   const hash = [...p.entries()].map(([k, v]) => `${k}=${k === 'layers' ? v : encodeURIComponent(v).replace(/%2F/g, '/')}`).join('&');
   history.replaceState(null, '', `${location.pathname}${location.search}#${hash}`);
@@ -138,4 +145,5 @@ export function startPersistence() {
   watch(app, (s) => s.active, schedule);
   watch(app, (s) => s.basemap, schedule);
   watch(app, (s) => s.buildings3d, schedule);
+  watch(app, (s) => s.view, schedule);
 }
