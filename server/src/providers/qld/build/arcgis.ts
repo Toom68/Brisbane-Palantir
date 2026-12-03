@@ -1,10 +1,8 @@
 // ArcGIS REST harvesting: QLD spatial services crawl + curated federal layers (ABS, Digital Atlas of Australia).
-import fs from 'node:fs';
-import path from 'node:path';
-import type { GeometryKind } from '../../shared/types.ts';
-import { arcgisCount, arcgisQuery } from '../../server/src/providers/qld/arcgis.ts';
-import type { QldLayer, Upstream } from '../../server/src/providers/qld/types.ts';
-import { BRISBANE_BBOX, OUT, esriGeom, geoExists, geoSize, getJson, guessTheme, log, matchTheme, memo, minZoomFor, plain, pool, slugify, writeGeo, type StageResult } from './lib.ts';
+import type { GeometryKind } from '../../../../../shared/types.ts';
+import { arcgisCount } from '../arcgis.ts';
+import type { QldLayer, Upstream } from '../types.ts';
+import { BRISBANE_BBOX, esriGeom, getJson, guessTheme, log, matchTheme, memo, minZoomFor, plain, pool, slugify, type StageResult } from './lib.ts';
 
 export interface ArcSpec {
   slug: string;
@@ -21,18 +19,26 @@ export interface ArcSpec {
 }
 
 const STATIC_MAX: Record<string, number> = { point: 5000, line: 1500, polygon: 1500 };
-const MAX_GZ = 10e6;
-const counts = memo<number>('arcgis-count');
-const metas = memo<any>('arcgis-meta');
+const WEEK = 7 * 86400e3;
+type Count = { n: number; edit?: number; at: number };
+const counts = memo<Count | number>('arcgis-count');
+const metas = memo<any>('arcgis-meta'); // fallback copies of layer metadata when a service is unreachable
 
+// Layer metadata is re-read on every build (cheap, and carries editingInfo.lastEditDate); memo is only a fallback.
 async function layerMeta(url: string) {
-  return metas.get(url, async () => {
-    const j = await getJson(`${url}?f=json`);
+  try {
+    const j = await getJson(`${url}?f=json`, { timeoutMs: 45000 }, 1);
     if (j.error) throw new Error(`${url}: ${j.error.message}`);
-    return slim(j);
-  });
+    const m = slim(j);
+    await metas.get(url, async () => m, () => false);
+    return m;
+  } catch (err) {
+    const old = metas.peek(url);
+    if (old) return (await metas.get(url, async () => old)) as ReturnType<typeof slim>;
+    throw err;
+  }
 }
-const slim = (j: any) => ({
+export const slim = (j: any) => ({
   name: j.name,
   type: j.type,
   description: j.description,
@@ -40,18 +46,33 @@ const slim = (j: any) => ({
   geometryType: j.geometryType,
   maxRecordCount: j.maxRecordCount,
   pagination: Boolean(j.advancedQueryCapabilities?.supportsPagination),
-  lastEdit: j.editingInfo?.lastEditDate,
-  fields: (j.fields ?? []).map((f: any) => ({ name: f.name, label: f.alias !== f.name ? f.alias : undefined, type: String(f.type).replace('esriFieldType', '').toLowerCase() })),
+  lastEdit: j.editingInfo?.lastEditDate as number | undefined,
+  fields: (j.fields ?? []).map((f: any) => ({ name: f.name, label: f.alias && f.alias.toLowerCase() !== String(f.name).toLowerCase() ? f.alias : undefined, type: String(f.type).replace('esriFieldType', '').toLowerCase() })),
 });
+
+// Brisbane-bbox feature count; re-counted only when the layer was edited (or weekly when it has no edit date).
+async function brisbaneCount(url: string, edit?: number): Promise<number> {
+  const fresh = (v: Count | number) => typeof v === 'number' || (edit ? v.edit === edit : Date.now() - v.at < WEEK);
+  const v = await counts.get(
+    url,
+    async () => ({
+      // Count can time out on huge layers (e.g. 1m LiDAR contours): treat those as dense remote layers.
+      n: await arcgisCount(url, BRISBANE_BBOX).catch((e) => (/timeout|aborted/i.test(String(e?.message)) ? -1 : Promise.reject(e))),
+      edit,
+      at: Date.now(),
+    }),
+    fresh,
+  );
+  return typeof v === 'number' ? v : v.n;
+}
 
 export async function buildArcLayer(spec: ArcSpec): Promise<QldLayer | null> {
   const m = spec.meta ?? (await layerMeta(spec.url));
   const geom: GeometryKind = esriGeom(m.geometryType);
   if (geom === 'none') return null;
-  // Count can time out on huge layers (e.g. 1m LiDAR contours): treat those as dense remote layers.
-  const count = await counts.get(spec.url, () => arcgisCount(spec.url, BRISBANE_BBOX).catch((e) => (/timeout|aborted/i.test(String(e?.message)) ? -1 : Promise.reject(e))));
+  const count = await brisbaneCount(spec.url, m.lastEdit);
   if (!count) return null;
-  const up: Upstream = { type: 'arcgis', url: spec.url, geom, pageSize: Math.min(m.maxRecordCount || 1000, 2000), pagination: m.pagination };
+  const up: Upstream = { type: 'arcgis', url: spec.url, geom, pageSize: Math.min(m.maxRecordCount || 1000, 2000), pagination: m.pagination, offsetDeg: spec.offsetDeg };
   const title = spec.title ?? m.name;
   const fields = m.fields.filter((f: any) => !/^(shape|objectid|fid|globalid)$|shape_|st_(area|length)|^shape\.|geometry/i.test(f.name) && f.type !== 'geometry');
   const base: QldLayer = {
@@ -68,21 +89,11 @@ export async function buildArcLayer(spec: ArcSpec): Promise<QldLayer | null> {
     sourceUrl: spec.sourceUrl ?? spec.url,
     updated: m.lastEdit ? new Date(m.lastEdit).toISOString() : undefined,
     tags: spec.tags,
+    _geo: up,
   };
-  if (spec.mode !== 'remote' && count > 0 && count <= STATIC_MAX[geom]) {
-    const rel = `geo/${spec.slug}.geojson.gz`;
-    let ok = geoExists(rel) && geoSize(rel) <= MAX_GZ;
-    if (!ok && !(geoExists(rel) && geoSize(rel) > MAX_GZ)) {
-      const fc = await arcgisQuery(up, BRISBANE_BBOX, { cap: STATIC_MAX[geom] + 10, offsetDeg: spec.offsetDeg ?? 0.00002, timeoutMs: 180000 });
-      if (!fc.features.length) return null; // count said yes but query returns nothing (server quirk)
-      const bytes = writeGeo(rel, fc);
-      if (bytes > MAX_GZ) fs.rmSync(path.join(OUT, rel));
-      else ok = true;
-      base.featureCount = fc.features.length;
-    }
-    if (ok) return { ...base, kind: 'static-geo', dataUrl: `/api/qld/geo/${spec.slug}`, _geo: { type: 'file', file: rel } };
-  }
-  return { ...base, minZoom: count > 0 ? minZoomFor(count) : 15, dataUrl: `/api/qld/bbox/${spec.slug}`, _geo: up };
+  // Small layers are served whole (fetched lazily into the qld-geo DiskCache); big ones are bbox-proxied.
+  if (spec.mode !== 'remote' && count > 0 && count <= STATIC_MAX[geom]) return { ...base, kind: 'static-geo', dataUrl: `/api/qld/geo/${spec.slug}` };
+  return { ...base, minZoom: count > 0 ? minZoomFor(count) : 15, dataUrl: `/api/qld/bbox/${spec.slug}` };
 }
 
 export async function buildArcLayers(specs: ArcSpec[], label: string): Promise<StageResult> {
@@ -127,12 +138,17 @@ export async function crawlQldSpatial(): Promise<ArcSpec[]> {
   // Framework/aggregate services last so dedupe keeps the thematic originals
   const AGG = /Framework|EnvironmentallySensitiveAreas|MattersOfStateEnvironmentalSignificance/;
   chosen.sort((a, b) => Number(AGG.test(a.name)) - Number(AGG.test(b.name)));
-  const layerLists = await pool(chosen, 4, (s) =>
-    metas.get(`${QSPATIAL}/${s.name}/${s.type}/layers`, async () => {
-      const j = await getJson(`${QSPATIAL}/${s.name}/${s.type}/layers?f=json`, { timeoutMs: 90000 });
-      return (j.layers ?? []).filter((l: any) => l.type === 'Feature Layer' && l.geometryType).map((l: any) => ({ id: l.id, ...slim(l) }));
-    }),
-  );
+  const layerLists = await pool(chosen, 4, async (s) => {
+    const key = `${QSPATIAL}/${s.name}/${s.type}/layers`;
+    try {
+      const j = await getJson(`${key}?f=json`, { timeoutMs: 90000 }, 1);
+      const ls = (j.layers ?? []).filter((l: any) => l.type === 'Feature Layer' && l.geometryType).map((l: any) => ({ id: l.id, ...slim(l) }));
+      return metas.get(key, async () => ls, () => false);
+    } catch (err) {
+      if (metas.peek(key)) return metas.get(key, async () => metas.peek(key));
+      throw err;
+    }
+  });
   metas.save();
   const specs: ArcSpec[] = [];
   const slugs = new Set<string>();

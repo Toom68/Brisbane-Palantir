@@ -17,6 +17,7 @@ export class DiskCache {
   private dir: string;
   private ready: Promise<void>;
   private saveTimer?: NodeJS.Timeout;
+  private deleted = new Set<string>();
 
   constructor(
     readonly namespace: string,
@@ -30,20 +31,40 @@ export class DiskCache {
 
   private file = (key: string) => path.join(this.dir, encodeURIComponent(key).slice(0, 200) + '.gz');
 
+  private indexFile = () => path.join(this.dir, 'index.json');
+
+  private async readDiskIndex(): Promise<Record<string, Meta>> {
+    try {
+      return JSON.parse(await fs.readFile(this.indexFile(), 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+
   private async load() {
     await fs.mkdir(this.dir, { recursive: true });
-    try {
-      const raw = JSON.parse(await fs.readFile(path.join(this.dir, 'index.json'), 'utf8'));
-      for (const [k, v] of Object.entries(raw)) this.index.set(k, v as Meta);
-    } catch {}
+    for (const [k, v] of Object.entries(await this.readDiskIndex())) this.index.set(k, v);
+  }
+
+  // Several processes (dev server, harvesters, smoke tests) may share data/: merge with the on-disk index
+  // instead of overwriting it, adopting entries written by others and keeping the newest metadata per key.
+  private async save() {
+    const disk = await this.readDiskIndex();
+    for (const k of this.deleted) delete disk[k];
+    this.deleted.clear();
+    for (const [k, m] of this.index) {
+      const d = disk[k];
+      disk[k] = d && d.fetchedAt > m.fetchedAt ? { ...d, accessedAt: Math.max(d.accessedAt, m.accessedAt) } : m;
+    }
+    for (const [k, m] of Object.entries(disk)) this.index.set(k, m);
+    const tmp = `${this.indexFile()}.${process.pid}.tmp`;
+    await fs.writeFile(tmp, JSON.stringify(disk));
+    await fs.rename(tmp, this.indexFile());
   }
 
   private scheduleSave() {
     clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(
-      () => fs.writeFile(path.join(this.dir, 'index.json'), JSON.stringify(Object.fromEntries(this.index))).catch(() => {}),
-      2000,
-    );
+    this.saveTimer = setTimeout(() => this.save().catch(() => {}), 2000);
   }
 
   private async fetchAndStore(key: string): Promise<Buffer> {
@@ -81,6 +102,13 @@ export class DiskCache {
         this.index.delete(key);
       }
     }
+    try {
+      const buf = await fs.readFile(this.file(key));
+      const st = await fs.stat(this.file(key));
+      this.index.set(key, { bytes: buf.length, fetchedAt: st.mtimeMs, accessedAt: Date.now() });
+      this.scheduleSave();
+      return buf;
+    } catch {}
     return this.fetchAndStore(key);
   }
 
@@ -97,6 +125,7 @@ export class DiskCache {
       if (total <= this.opts.maxBytes) break;
       await fs.rm(this.file(k), { force: true });
       this.index.delete(k);
+      this.deleted.add(k);
       total -= m.bytes;
     }
   }

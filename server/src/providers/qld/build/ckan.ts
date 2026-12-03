@@ -1,10 +1,10 @@
 // CKAN harvesting: data.qld.gov.au (Brisbane-matching packages + statewide point datasets clipped to Brisbane) and data.gov.au.
-import type { FieldInfo } from '../../shared/types.ts';
-import { ckanPoints, ckanPointsCount } from '../../server/src/providers/qld/ckan.ts';
-import type { QldLayer, Upstream } from '../../server/src/providers/qld/types.ts';
+import type { FieldInfo } from '../../../../../shared/types.ts';
+import { ckanPointsCount } from '../ckan.ts';
+import { fileGeo } from '../fetchers.ts';
+import type { QldLayer, Upstream } from '../types.ts';
 import { buildArcLayer } from './arcgis.ts';
-import { clip, kmlToGeoJSON } from './geo.ts';
-import { BRISBANE_BBOX, readJson, fcFields, fcGeom, geoExists, getJson, getText, guessTheme, log, matchTheme, memo, minZoomFor, plain, pool, slugify, writeGeo, type StageResult } from './lib.ts';
+import { BRISBANE_BBOX, fcFields, fcGeom, getJson, guessTheme, log, matchTheme, memo, minZoomFor, plain, pool, slugify, type Publish, type StageResult } from './lib.ts';
 
 export const QLD = 'https://www.data.qld.gov.au';
 export const DGOV = 'https://data.gov.au/data';
@@ -12,6 +12,9 @@ export const DGOV = 'https://data.gov.au/data';
 const fieldsMemo = memo<FieldInfo[] | null>('ckan-fields');
 const countMemo = memo<number>('ckan-bbox-count');
 const fileMemo = memo<{ count: number; geom: string; fields: FieldInfo[] } | null>('ckan-file-geo');
+// Whole-package results, reused while the package's metadata_modified is unchanged (re-checked weekly).
+const pkgMemo = memo<{ mod: string; at: number; idx: boolean; layer: QldLayer | null }>('ckan-package');
+const WEEK = 7 * 86400e3;
 
 export async function searchAll(base: string, params: Record<string, string>): Promise<any[]> {
   const out: any[] = [];
@@ -136,18 +139,15 @@ export async function buildPackage(p: any, o: PkgOpts): Promise<QldLayer | null>
     const lat = f && pickCol(f, LAT);
     const lon = f && pickCol(f, LON);
     if (!lat || !lon) continue;
-    const n = await countMemo.get(`${o.base}|${r.id}|${lat}|${lon}`, () => ckanPointsCount(o.base, r.id, lat, lon, BRISBANE_BBOX).catch(() => 0));
+    const n = await countMemo.get(`${o.base}|${r.id}|${lat}|${lon}|${r.last_modified ?? ""}`, () => ckanPointsCount(o.base, r.id, lat, lon, BRISBANE_BBOX).catch(() => 0));
     if (!n) continue;
     const up: Upstream = { type: 'ckan-sql', base: o.base, resourceId: r.id, lat, lon };
-    if (n <= 5000) {
-      const rel = `geo/${slug}.geojson.gz`;
-      if (!geoExists(rel)) writeGeo(rel, await ckanPoints(o.base, r.id, lat, lon, BRISBANE_BBOX, 5000));
-      return { ...entry, kind: 'static-geo', geometry: 'point', featureCount: n, dataUrl: `/api/qld/geo/${slug}`, fields: f!.slice(0, 80), _geo: { type: 'file', file: rel } };
-    }
-    return { ...entry, kind: 'remote-geo', geometry: 'point', featureCount: n, minZoom: minZoomFor(n), dataUrl: `/api/qld/bbox/${slug}`, fields: f!.slice(0, 80), _geo: up };
+    const common = { ...entry, geometry: 'point' as const, featureCount: n, fields: f!.slice(0, 80), _geo: up };
+    if (n <= 5000) return { ...common, kind: 'static-geo', dataUrl: `/api/qld/geo/${slug}` };
+    return { ...common, kind: 'remote-geo', minZoom: minZoomFor(n), dataUrl: `/api/qld/bbox/${slug}` };
   }
 
-  // 3) geometry: GeoJSON / KML files (small ones only)
+  // 3) geometry: GeoJSON / KML files (small ones only; probed once per file version, data fetched lazily)
   for (const r of resources) {
     const fmt = String(r.format ?? '').toLowerCase();
     const url = String(r.url ?? '');
@@ -155,27 +155,18 @@ export async function buildPackage(p: any, o: PkgOpts): Promise<QldLayer | null>
     const isGeojson = fmt === 'geojson' || /\.geojson(\?|$)/i.test(url);
     if (!isKml && !isGeojson) continue;
     if (r.size && Number(r.size) > 20e6) continue;
-    const rel = `geo/${slug}.geojson.gz`;
-    const info = await fileMemo.get(url, async () => {
+    const format = isKml ? 'kml' : 'geojson';
+    const info = await fileMemo.get(`${url}|${r.last_modified ?? ''}`, async () => {
       try {
-        const txt = await getText(url, 120000);
-        if (txt.length > 40e6) return null;
-        const fc = clip(isKml ? kmlToGeoJSON(txt) : JSON.parse(txt), BRISBANE_BBOX);
-        if (!fc.features.length) return null;
-        writeGeo(rel, fc);
-        return { count: fc.features.length, geom: fcGeom(fc), fields: fcFields(fc) };
+        const fc = await fileGeo(url, format);
+        return fc.features.length ? { count: fc.features.length, geom: fcGeom(fc), fields: fcFields(fc) } : null;
       } catch (err) {
         log('file geo failed', url.slice(0, 120), String((err as Error).message).slice(0, 100));
         return null;
       }
     });
     if (!info) continue;
-    if (!geoExists(rel)) {
-      // memo says it worked before but file is gone (or --force): refetch
-      const txt = await getText(url, 120000);
-      writeGeo(rel, clip(isKml ? kmlToGeoJSON(txt) : JSON.parse(txt), BRISBANE_BBOX));
-    }
-    return { ...entry, kind: 'static-geo', geometry: info.geom as any, featureCount: info.count, dataUrl: `/api/qld/geo/${slug}`, fields: entry.fields ?? info.fields, _geo: { type: 'file', file: rel } };
+    return { ...entry, kind: 'static-geo', geometry: info.geom as any, featureCount: info.count, dataUrl: `/api/qld/geo/${slug}`, fields: entry.fields ?? info.fields, _geo: { type: 'file-url', url, format } };
   }
 
   // 4) geometry: ArcGIS REST layer resource
@@ -206,12 +197,23 @@ export async function buildPackage(p: any, o: PkgOpts): Promise<QldLayer | null>
   return entry;
 }
 
+async function packageLayer(p: any, o: PkgOpts): Promise<QldLayer | null> {
+  const mod = String(p.metadata_modified ?? '');
+  const idx = Boolean(o.spatialIndex?.size);
+  const v = await pkgMemo.get(
+    `${o.base}|${p.id}|${o.mustInclude ? 'm' : 's'}`,
+    async () => ({ mod, at: Date.now(), idx, layer: await buildPackage(p, o) }),
+    (c) => c.mod === mod && Date.now() - c.at < WEEK && (c.idx || !idx),
+  );
+  return v.layer;
+}
+
 const qldSource = (p: any) => {
   const org = p.organization?.title ?? '';
   return !org ? 'Queensland Government' : /queensland|brisbane|state library|state archives/i.test(org) ? org : `Queensland Government (${org})`;
 };
 
-export async function harvestDataQld(): Promise<StageResult> {
+export async function harvestDataQld(spatial: QldLayer[], publish: Publish = () => {}): Promise<StageResult> {
   const failures: string[] = [];
   const NOT_BCC = '-organization:brisbane-city-council';
   const NOT_GSQ = '-organization:geological-survey-of-queensland';
@@ -230,13 +232,12 @@ export async function harvestDataQld(): Promise<StageResult> {
   // Statewide datasets that may hold Brisbane points/features (lat/lon CSVs, KML/GeoJSON files).
   const state = (await searchAll(QLD, { q: '*:*', fq: `${NOT_BCC} AND ${NOT_GSQ} AND res_format:(CSV OR KML OR GeoJSON OR XLSX OR JSON)` })).filter((p) => !must.has(p.id));
   log(`data.qld statewide candidates: ${state.length}`);
-  const qs = readJson<{ layers: QldLayer[] } | null>('stages/qspatial.json', null);
-  const opts = { base: QLD, prefix: '', sourceName: qldSource, spatialIndex: qs ? spatialIndex(qs.layers) : undefined };
+  const opts = { base: QLD, prefix: '', sourceName: qldSource, spatialIndex: spatialIndex(spatial) };
   let done = 0;
   const tick = () => ++done % 100 === 0 && log(`data.qld packages ${done}/${must.size + state.length}`);
   const a = await pool([...must.values()], 4, async (p) => {
     try {
-      return await buildPackage(p, { ...opts, mustInclude: true });
+      return await packageLayer(p, { ...opts, mustInclude: true });
     } catch (err) {
       failures.push(`${p.name}: ${(err as Error).message}`);
       return null;
@@ -244,9 +245,10 @@ export async function harvestDataQld(): Promise<StageResult> {
       tick();
     }
   });
+  publish(a.filter((l): l is QldLayer => Boolean(l)));
   const b = await pool(state, 4, async (p) => {
     try {
-      return await buildPackage(p, { ...opts, mustInclude: false, skipArcgis: true });
+      return await packageLayer(p, { ...opts, mustInclude: false, skipArcgis: true });
     } catch (err) {
       failures.push(`${p.name}: ${(err as Error).message}`);
       return null;
@@ -254,9 +256,7 @@ export async function harvestDataQld(): Promise<StageResult> {
       tick();
     }
   });
-  fieldsMemo.save();
-  countMemo.save();
-  fileMemo.save();
+  for (const m of [fieldsMemo, countMemo, fileMemo, pkgMemo]) m.save();
   return { layers: [...a, ...b].filter((l): l is QldLayer => Boolean(l)), failures };
 }
 
@@ -272,14 +272,12 @@ export async function harvestDataGovAu(): Promise<StageResult> {
     try {
       // research/marine catalogue records (AODN, CSIRO, GA map sheets...) are only kept when they are actually mappable/queryable
       const research = /ocean data|csiro|geoscience australia|terrestrial ecosystem|marine observing|bioregional|curtin|national university|marlin/i.test(p.organization?.title ?? '');
-      return await buildPackage(p, { base: DGOV, prefix: 'dgov-', mustInclude: !research, sourceName: (x) => x.organization?.title ?? 'data.gov.au' });
+      return await packageLayer(p, { base: DGOV, prefix: 'dgov-', mustInclude: !research, sourceName: (x) => x.organization?.title ?? 'data.gov.au' });
     } catch (err) {
       failures.push(`${p.name}: ${(err as Error).message}`);
       return null;
     }
   });
-  fieldsMemo.save();
-  countMemo.save();
-  fileMemo.save();
+  for (const m of [fieldsMemo, countMemo, fileMemo, pkgMemo]) m.save();
   return { layers: res.filter((l): l is QldLayer => Boolean(l)), failures };
 }

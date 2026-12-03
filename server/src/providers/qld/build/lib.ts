@@ -1,16 +1,14 @@
+// Shared helpers for the QLD catalog builder (runs inside the server in the background, or via scripts/qld/harvest.ts).
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
-import { dataPath } from '../../server/src/lib/paths.ts';
-import type { GeometryKind } from '../../shared/types.ts';
-import type { FC, QldLayer } from '../../server/src/providers/qld/types.ts';
+import { dataPath } from '../../../lib/paths.ts';
+import type { GeometryKind } from '../../../../../shared/types.ts';
+import type { FC, QldLayer } from '../types.ts';
 
-export { BRISBANE_BBOX } from '../../server/src/providers/qld/types.ts';
-export const OUT = dataPath('qld');
+export { BRISBANE_BBOX } from '../types.ts';
+export const OUT = dataPath('qld'); // builder state only (probe memos); layer data lives in data/cache/qld-*
 export const FORCE = process.argv.includes('--force');
 export const UA = 'Mozilla/5.0 (BrisbanePalantir/1.0; open-data harvester)';
-const MIN_FREE = 1.2e9;
-const BUDGET = 300e6;
 
 export const log = (...a: unknown[]) => console.log(`[qld ${new Date().toISOString().slice(11, 19)}]`, ...a);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -67,28 +65,6 @@ export function dirBytes(dir: string): number {
   return n;
 }
 
-let used = -1;
-export function checkDisk(extra = 0) {
-  const s = fs.statfsSync(path.dirname(OUT));
-  const free = s.bavail * s.bsize;
-  if (free < MIN_FREE) throw new Error(`ABORT: only ${(free / 1e9).toFixed(2)} GB free on disk`);
-  if (used < 0) used = dirBytes(OUT);
-  used += extra;
-  if (used > BUDGET) throw new Error(`ABORT: data/qld budget exceeded (${(used / 1e6).toFixed(0)} MB)`);
-}
-
-export function writeGeo(rel: string, fc: FC): number {
-  const buf = zlib.gzipSync(JSON.stringify(fc), { level: 9 });
-  checkDisk(buf.length);
-  const f = path.join(OUT, rel);
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, buf);
-  return buf.length;
-}
-
-export const geoExists = (rel: string) => !FORCE && fs.existsSync(path.join(OUT, rel));
-export const geoSize = (rel: string) => fs.statSync(path.join(OUT, rel)).size;
-
 export function readJson<T>(rel: string, fallback: T): T {
   const f = path.join(OUT, rel);
   return fs.existsSync(f) ? (JSON.parse(fs.readFileSync(f, 'utf8')) as T) : fallback;
@@ -96,18 +72,27 @@ export function readJson<T>(rel: string, fallback: T): T {
 export function writeJson(rel: string, v: unknown) {
   const f = path.join(OUT, rel);
   fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.writeFileSync(f, JSON.stringify(v));
+  fs.writeFileSync(`${f}.tmp`, JSON.stringify(v));
+  fs.renameSync(`${f}.tmp`, f);
 }
 
-// Persistent memo for slow probes (resumability). Keyed per cache file.
+// Persistent memo for slow probes (makes daily rebuilds incremental). finishMemos(true) drops keys not used
+// by the last complete build so stale entries don't accumulate.
+const memos: { save: (prune?: boolean) => void }[] = [];
 export function memo<T>(name: string) {
   const rel = `cache/${name}.json`;
-  const store = readJson<Record<string, T>>(rel, {});
+  let store = readJson<Record<string, T>>(rel, {});
+  const used = new Set<string>();
   let dirty = 0;
-  const save = () => (dirty ? (writeJson(rel, store), (dirty = 0)) : undefined);
-  return {
-    async get(key: string, fn: () => Promise<T>): Promise<T> {
-      if (!FORCE && key in store) return store[key];
+  const save = (prune = false) => {
+    if (prune) store = Object.fromEntries(Object.entries(store).filter(([k]) => used.has(k)));
+    if (dirty || prune) writeJson(rel, store), (dirty = 0);
+  };
+  const m = {
+    peek: (key: string): T | undefined => store[key],
+    async get(key: string, fn: () => Promise<T>, valid: (v: T) => boolean = () => true): Promise<T> {
+      used.add(key);
+      if (!FORCE && key in store && valid(store[key])) return store[key];
       const v = await fn();
       store[key] = v;
       if (++dirty >= 25) save();
@@ -115,7 +100,10 @@ export function memo<T>(name: string) {
     },
     save,
   };
+  memos.push(m);
+  return m;
 }
+export const finishMemos = (prune: boolean) => memos.forEach((m) => m.save(prune));
 
 export const slugify = (s: string, max = 70) =>
   s
@@ -189,3 +177,4 @@ export function fcFields(fc: FC, max = 60) {
 export const minZoomFor = (count: number) => Math.min(17, Math.max(10, Math.ceil(9 + Math.log(Math.max(count, 1) / 3000) / Math.log(4))));
 
 export type StageResult = { layers: QldLayer[]; failures: string[] };
+export type Publish = (layers: QldLayer[]) => void; // incremental progress for first (empty-cache) builds

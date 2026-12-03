@@ -1,12 +1,5 @@
-// OpenStreetMap (Overpass) curated layers clipped to Greater Brisbane. Harvested once to disk; polite: sequential + delay.
-import type { QldLayer } from '../../server/src/providers/qld/types.ts';
-import { BRISBANE_BBOX, fcFields, fcGeom, geoExists, log, readJson, sleep, writeGeo, type StageResult } from './lib.ts';
-
-// overpass-api.de rejects browser-like UAs (406)
-const OVERPASS_UA = 'BrisbanePalantir/1.0 (open-data harvester)';
-const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-const [w, s, e, n] = BRISBANE_BBOX;
-const BB = `(${s},${w},${n},${e})`;
+// OpenStreetMap (Overpass) curated layers clipped to Greater Brisbane (fetched by fetchers.ts:overpass).
+import type { QldLayer } from '../types.ts';
 
 type Q = { slug: string; title: string; theme: string; q: string[]; lines?: boolean; desc: string; color?: string };
 const OSM: Q[] = [
@@ -36,64 +29,17 @@ const OSM: Q[] = [
   { slug: 'osm-places-of-worship', title: 'Places of worship (OSM)', theme: 'History and Culture', q: ['nwr["amenity"="place_of_worship"]'], desc: 'Churches, mosques, temples and other places of worship mapped in OpenStreetMap.' },
 ];
 
-async function overpass(query: string): Promise<any> {
-  let last: unknown;
-  for (const url of ENDPOINTS)
-    for (let i = 0; i < 2; i++) {
-      try {
-        const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: query }), headers: { 'user-agent': OVERPASS_UA }, signal: AbortSignal.timeout(200000) });
-        if (res.status === 429 || res.status === 504) throw new Error(`HTTP ${res.status}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return await res.json();
-      } catch (err) {
-        last = err;
-        await sleep(10000 * (i + 1));
-      }
-    }
-  throw last;
-}
-
-function toFC(json: any, lines: boolean) {
-  const features = (json.elements ?? [])
-    .map((el: any) => {
-      let geometry: any = null;
-      if (lines && el.geometry) geometry = { type: 'LineString', coordinates: el.geometry.map((p: any) => [p.lon, p.lat]) };
-      else if (el.type === 'node') geometry = { type: 'Point', coordinates: [el.lon, el.lat] };
-      else if (el.center) geometry = { type: 'Point', coordinates: [el.center.lon, el.center.lat] };
-      if (!geometry) return null;
-      return { type: 'Feature', id: `${el.type}/${el.id}`, geometry, properties: { osm_id: `${el.type}/${el.id}`, ...el.tags } };
-    })
-    .filter(Boolean);
-  return { type: 'FeatureCollection' as const, features };
-}
-
-export async function harvestOsm(): Promise<StageResult> {
-  const prev = new Map(readJson<{ layers: QldLayer[] }>('stages/osm.json', { layers: [] }).layers.map((l) => [l.id, l]));
-  const layers: QldLayer[] = [];
-  const failures: string[] = [];
-  for (const q of OSM) {
-    const rel = `geo/${q.slug}.geojson.gz`;
+// Catalog entries need no network: data is fetched lazily (serialised Overpass calls) by the qld-geo cache.
+// featureCount/fields/updated are carried over from the previous catalog (the geo loader keeps them current).
+export function osmLayers(prev: Map<string, QldLayer>): QldLayer[] {
+  return OSM.map((q) => {
     const id = `qld:${q.slug}`;
-    if (geoExists(rel) && prev.get(id)) {
-      layers.push(prev.get(id)!);
-      continue;
-    }
-    try {
-      const body = q.q.map((x) => `${x}${BB};`).join('');
-      const json = await overpass(`[out:json][timeout:180];(${body});out ${q.lines ? 'geom' : 'center'} tags;`);
-      const fc = toFC(json, Boolean(q.lines));
-      writeGeo(rel, fc);
-      log(`osm ${q.slug}: ${fc.features.length}`);
-      layers.push({
-        id, provider: 'qld', source: 'OpenStreetMap contributors', title: q.title, description: `${q.desc} Data © OpenStreetMap contributors (ODbL).`,
-        theme: q.theme, kind: 'static-geo', geometry: fcGeom(fc), featureCount: fc.features.length, dataUrl: `/api/qld/geo/${q.slug}`,
-        color: q.color, fields: fcFields(fc, 40), sourceUrl: 'https://www.openstreetmap.org/copyright', updated: json.osm3s?.timestamp_osm_base, tags: ['openstreetmap'],
-        _geo: { type: 'file', file: rel },
-      });
-      await sleep(3000);
-    } catch (err) {
-      failures.push(`${q.slug}: ${(err as Error).message}`);
-    }
-  }
-  return { layers, failures };
+    const old = prev.get(id);
+    return {
+      id, provider: 'qld', source: 'OpenStreetMap contributors', title: q.title, description: `${q.desc} Data © OpenStreetMap contributors (ODbL).`,
+      theme: q.theme, kind: 'static-geo', geometry: q.lines ? 'line' : 'point', featureCount: old?.featureCount, dataUrl: `/api/qld/geo/${q.slug}`,
+      color: q.color, fields: old?.fields, sourceUrl: 'https://www.openstreetmap.org/copyright', updated: old?.updated, tags: ['openstreetmap'],
+      _geo: { type: 'osm', q: q.q, lines: q.lines },
+    };
+  });
 }

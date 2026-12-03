@@ -1,6 +1,7 @@
 // Tiny KML -> GeoJSON converter and bbox clipping helpers (no native deps).
-import type { BBox, FC } from '../../server/src/providers/qld/types.ts';
-import { plain } from './lib.ts';
+import type { BBox, FC } from './types.ts';
+
+const plain = (s: string, max: number) => s.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) || undefined;
 
 const coords = (s: string) =>
   s
