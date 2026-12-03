@@ -1,0 +1,18 @@
+{
+  "name": "brisbane-palantir",
+  "private": true,
+  "type": "module",
+  "workspaces": ["server", "web"],
+  "scripts": {
+    "dev": "npm run dev -w server & npm run dev -w web; wait",
+    "dev:server": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "start": "npm run start -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "harvest:bcc": "tsx scripts/bcc/harvest.ts",
+    "harvest:gtfs": "tsx scripts/gtfs/build.ts",
+    "harvest:qld": "tsx scripts/qld/harvest.ts",
+    "harvest": "npm run harvest:gtfs && npm run harvest:bcc && npm run harvest:qld"
+  }
+}
