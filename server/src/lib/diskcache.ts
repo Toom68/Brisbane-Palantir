@@ -52,7 +52,9 @@ export class DiskCache {
     const p = (async () => {
       const v = await this.loader(key);
       const gz = gzipSync(Buffer.isBuffer(v) ? v : typeof v === 'string' ? v : JSON.stringify(v));
-      await fs.writeFile(this.file(key), gz);
+      const tmp = `${this.file(key)}.${process.pid}.tmp`;
+      await fs.writeFile(tmp, gz);
+      await fs.rename(tmp, this.file(key));
       const now = Date.now();
       this.index.set(key, { bytes: gz.length, fetchedAt: now, accessedAt: now });
       await this.evict();
@@ -83,6 +85,10 @@ export class DiskCache {
   }
 
   has = (key: string) => this.index.has(key);
+  whenReady = () => this.ready;
+  meta = (key: string): Readonly<Meta> | undefined => this.index.get(key);
+  // Force a re-download now (keeps the old copy if the fetch fails).
+  refresh = async (key: string) => (await this.ready, this.fetchAndStore(key));
 
   private async evict() {
     let total = [...this.index.values()].reduce((s, m) => s + m.bytes, 0);
@@ -103,6 +109,7 @@ export class DiskCache {
       try {
         await this.fetchAndStore(key);
         ok++;
+        await new Promise((r) => setTimeout(r, 250));
       } catch {
         failed++;
       }

@@ -44,9 +44,9 @@ for (const p of providers) await app.register(async (scope) => p.routes(scope));
 
 const webDist = path.join(ROOT, 'web/dist');
 if (fs.existsSync(webDist)) {
-  await app.register(fastifyStatic, { root: webDist, wildcard: false });
+  await app.register(fastifyStatic, { root: webDist, wildcard: true });
   app.setNotFoundHandler((req, reply) =>
-    req.url.startsWith('/api/') ? reply.code(404).send({ error: 'not found' }) : reply.sendFile('index.html'),
+    req.url.startsWith('/api/') || req.url.startsWith('/assets/') ? reply.code(404).send({ error: 'not found' }) : reply.sendFile('index.html'),
   );
 }
 
