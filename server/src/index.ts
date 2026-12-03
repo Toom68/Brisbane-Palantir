@@ -13,8 +13,9 @@ import { transitProvider } from './providers/transit/index.ts';
 import { feedsProvider } from './providers/feeds/index.ts';
 import { qldProvider } from './providers/qld/index.ts';
 import { intelProvider } from './providers/intel/index.ts';
+import { fusionProvider } from './providers/fusion/index.ts';
 
-const providers: Provider[] = [transitProvider, feedsProvider, bccProvider, qldProvider, intelProvider];
+const providers: Provider[] = [transitProvider, feedsProvider, bccProvider, qldProvider, intelProvider, fusionProvider];
 const PORT = Number(process.env.PORT ?? 8787);
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
