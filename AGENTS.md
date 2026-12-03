@@ -21,5 +21,10 @@ Map-based ops console aggregating every Brisbane open dataset we can find, plus 
 ## Conventions
 - TypeScript everywhere, ESM, run with `tsx`. Relative imports include the `.ts` extension.
 - Adding deps: `npm install --before=<date 7+ days ago> -w <server|web> <pkg>`.
-- Disk is tight on the dev machine: keep `data/` under ~1.5 GB total; store large GeoJSON gzipped; never extract the full GTFS zip to disk.
+- Storage policy: API-first, then hybrid. Layers are served live from upstream APIs; recently used payloads are persisted
+  via `DiskCache` (`server/src/lib/diskcache.ts`: gzipped, LRU byte budget, re-downloaded daily) and sent with `sendGz`.
+  Bulk pre-downloading is avoided — `data/` should stay well under ~400 MB total. Never extract the full GTFS zip to disk.
+  `GET /api/cache/status`, `POST /api/cache/refresh` (forces re-download of all cached entries).
+- BCC Opendatasoft API (data.brisbane.qld.gov.au) is rate-limited to 5,000 calls/day per IP: prefer BCC's ArcGIS
+  FeatureServers (services2.arcgis.com/dEKgZETqwmDAh1rP, no quota, CORS *) for geometry; use ODS for catalog + tables, cached.
 - Layer ids are namespaced: `bcc:<dataset_id>`, `transit:*`, `live:*`, `qld:*`.

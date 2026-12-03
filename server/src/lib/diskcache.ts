@@ -1,0 +1,154 @@
+// Hybrid "hot set" cache: API-first, with recently used payloads persisted to disk (gzipped)
+// and re-downloaded once a day. Bounded by a byte budget (LRU by last access).
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { dataPath } from './paths.ts';
+
+type Meta = { bytes: number; fetchedAt: number; accessedAt: number };
+export type Loader = (key: string) => Promise<Buffer | string | object>;
+
+const DAY = 24 * 3600 * 1000;
+const registry: DiskCache[] = [];
+
+export class DiskCache {
+  private index = new Map<string, Meta>();
+  private pending = new Map<string, Promise<Buffer>>();
+  private dir: string;
+  private ready: Promise<void>;
+  private saveTimer?: NodeJS.Timeout;
+
+  constructor(
+    readonly namespace: string,
+    private loader: Loader,
+    private opts: { maxBytes: number; maxAgeMs?: number } = { maxBytes: 100 * 1024 * 1024 },
+  ) {
+    this.dir = dataPath('cache', namespace);
+    this.ready = this.load();
+    registry.push(this);
+  }
+
+  private file = (key: string) => path.join(this.dir, encodeURIComponent(key).slice(0, 200) + '.gz');
+
+  private async load() {
+    await fs.mkdir(this.dir, { recursive: true });
+    try {
+      const raw = JSON.parse(await fs.readFile(path.join(this.dir, 'index.json'), 'utf8'));
+      for (const [k, v] of Object.entries(raw)) this.index.set(k, v as Meta);
+    } catch {}
+  }
+
+  private scheduleSave() {
+    clearTimeout(this.saveTimer);
+    this.saveTimer = setTimeout(
+      () => fs.writeFile(path.join(this.dir, 'index.json'), JSON.stringify(Object.fromEntries(this.index))).catch(() => {}),
+      2000,
+    );
+  }
+
+  private async fetchAndStore(key: string): Promise<Buffer> {
+    const existing = this.pending.get(key);
+    if (existing) return existing;
+    const p = (async () => {
+      const v = await this.loader(key);
+      const gz = gzipSync(Buffer.isBuffer(v) ? v : typeof v === 'string' ? v : JSON.stringify(v));
+      await fs.writeFile(this.file(key), gz);
+      const now = Date.now();
+      this.index.set(key, { bytes: gz.length, fetchedAt: now, accessedAt: now });
+      await this.evict();
+      this.scheduleSave();
+      return gz;
+    })().finally(() => this.pending.delete(key));
+    this.pending.set(key, p);
+    return p;
+  }
+
+  // Returns gzipped bytes. Fresh disk copy → served from disk; stale → served from disk and refreshed in
+  // background; missing → fetched from the API (and persisted).
+  async getGz(key: string): Promise<Buffer> {
+    await this.ready;
+    const meta = this.index.get(key);
+    if (meta) {
+      try {
+        const buf = await fs.readFile(this.file(key));
+        meta.accessedAt = Date.now();
+        this.scheduleSave();
+        if (Date.now() - meta.fetchedAt > (this.opts.maxAgeMs ?? DAY)) this.fetchAndStore(key).catch(() => {});
+        return buf;
+      } catch {
+        this.index.delete(key);
+      }
+    }
+    return this.fetchAndStore(key);
+  }
+
+  has = (key: string) => this.index.has(key);
+
+  private async evict() {
+    let total = [...this.index.values()].reduce((s, m) => s + m.bytes, 0);
+    const lru = [...this.index.entries()].sort((a, b) => a[1].accessedAt - b[1].accessedAt);
+    for (const [k, m] of lru) {
+      if (total <= this.opts.maxBytes) break;
+      await fs.rm(this.file(k), { force: true });
+      this.index.delete(k);
+      total -= m.bytes;
+    }
+  }
+
+  // Re-download every cached entry (sequentially per cache to be gentle on upstreams).
+  async refreshAll(): Promise<{ ok: number; failed: number }> {
+    await this.ready;
+    let ok = 0, failed = 0;
+    for (const key of [...this.index.keys()]) {
+      try {
+        await this.fetchAndStore(key);
+        ok++;
+      } catch {
+        failed++;
+      }
+    }
+    return { ok, failed };
+  }
+
+  status() {
+    const metas = [...this.index.values()];
+    return {
+      namespace: this.namespace,
+      entries: metas.length,
+      bytes: metas.reduce((s, m) => s + m.bytes, 0),
+      maxBytes: this.opts.maxBytes,
+      oldestFetch: metas.length ? new Date(Math.min(...metas.map((m) => m.fetchedAt))).toISOString() : null,
+    };
+  }
+}
+
+export const cacheStatus = () => registry.map((c) => c.status());
+
+let refreshing: Promise<unknown> | null = null;
+export const refreshAllCaches = () =>
+  (refreshing ??= Promise.all(registry.map((c) => c.refreshAll().then((r) => ({ namespace: c.namespace, ...r })))).finally(
+    () => (refreshing = null),
+  ));
+
+// Daily refresh: checks hourly, refreshes any cache whose oldest entry is > 24h old.
+export function startDailyRefresh(log: (msg: string) => void) {
+  const tick = async () => {
+    const stale = registry.filter((c) => {
+      const s = c.status();
+      return s.oldestFetch && Date.now() - Date.parse(s.oldestFetch) > DAY;
+    });
+    for (const c of stale) log(`daily refresh ${c.namespace}: ${JSON.stringify(await c.refreshAll())}`);
+  };
+  setInterval(() => tick().catch(() => {}), 3600 * 1000).unref();
+  setTimeout(() => tick().catch(() => {}), 60 * 1000).unref();
+}
+
+// Helper to send gzipped GeoJSON/JSON bytes without @fastify/compress re-compressing them.
+export function sendGz(reply: any, gz: Buffer, contentType = 'application/geo+json', maxAge = 300) {
+  return reply
+    .header('content-type', contentType)
+    .header('content-encoding', 'gzip')
+    .header('cache-control', `public, max-age=${maxAge}`)
+    .header('x-no-compression', '1')
+    .send(gz);
+}

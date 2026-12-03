@@ -13,6 +13,7 @@
     "harvest:bcc": "tsx scripts/bcc/harvest.ts",
     "harvest:gtfs": "tsx scripts/gtfs/build.ts",
     "harvest:qld": "tsx scripts/qld/harvest.ts",
-    "harvest": "npm run harvest:gtfs && npm run harvest:bcc && npm run harvest:qld"
+    "harvest:intel": "tsx scripts/intel/harvest.ts",
+    "harvest": "npm run harvest:gtfs && npm run harvest:bcc && npm run harvest:qld && npm run harvest:intel"
   }
 }

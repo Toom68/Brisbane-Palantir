@@ -7,12 +7,14 @@ import path from 'node:path';
 import type { LayerEntry } from '../../shared/types.ts';
 import type { Provider } from './lib/provider.ts';
 import { ROOT } from './lib/paths.ts';
+import { cacheStatus, refreshAllCaches, startDailyRefresh } from './lib/diskcache.ts';
 import { bccProvider } from './providers/bcc/index.ts';
 import { transitProvider } from './providers/transit/index.ts';
 import { feedsProvider } from './providers/feeds/index.ts';
 import { qldProvider } from './providers/qld/index.ts';
+import { intelProvider } from './providers/intel/index.ts';
 
-const providers: Provider[] = [transitProvider, feedsProvider, bccProvider, qldProvider];
+const providers: Provider[] = [transitProvider, feedsProvider, bccProvider, qldProvider, intelProvider];
 const PORT = Number(process.env.PORT ?? 8787);
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
@@ -20,6 +22,9 @@ await app.register(cors, { origin: true });
 await app.register(compress, { global: true, threshold: 1024 });
 
 app.get('/api/health', async () => ({ ok: true, providers: providers.map((p) => p.name) }));
+
+app.get('/api/cache/status', async () => cacheStatus());
+app.post('/api/cache/refresh', async () => refreshAllCaches());
 
 app.get('/api/catalog', async () => {
   const lists = await Promise.all(
@@ -46,6 +51,7 @@ if (fs.existsSync(webDist)) {
 }
 
 await app.listen({ port: PORT, host: '0.0.0.0' });
+startDailyRefresh((msg) => app.log.info(msg));
 
 // Init providers in the background so the server is reachable immediately.
 for (const p of providers) {
