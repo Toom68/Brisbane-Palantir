@@ -275,18 +275,24 @@ function crimeEvents(out: Draft[]) {
 
 // System events from source health transitions.
 const sysQueue: Draft[] = [];
+const openDown = new Map<string, string>(); // source name -> id of its current "down" event (ended on recovery)
+const sysPush = (name: string, down: boolean, d: Draft) => {
+  if (down) openDown.set(name, d.id);
+  else openDown.delete(name);
+  sysQueue.push(d);
+};
 onHealth((name: string, h: Health, prev?: Health) => {
   if (!prev && h.ok) return; // first success: not news
   const label = name.replace(/^feed:/, '').replace(/[-:]/g, ' ');
-  if (!h.ok) sysQueue.push(ev({ id: `system:${name}:${Math.floor(h.since / 1000)}`, category: 'system', severity: /transit|vehicles/.test(name) ? 'high' : 'medium', title: `Feed unavailable: ${label}`, detail: h.error, source: 'fusion' }));
-  else sysQueue.push(ev({ id: `system:${name}:${Math.floor(h.since / 1000)}`, category: 'system', severity: 'info', title: `Feed recovered: ${label}`, detail: prev?.since ? `Down for ${Math.round((h.since - prev.since) / 60000)} min` : undefined, source: 'fusion' }));
+  if (!h.ok) sysPush(name, true, ev({ id: `system:${name}:${Math.floor(h.since / 1000)}`, category: 'system', severity: /transit|vehicles/.test(name) ? 'high' : 'medium', title: `Feed unavailable: ${label}`, detail: h.error, source: 'fusion' }));
+  else sysPush(name, false, ev({ id: `system:${name}:${Math.floor(h.since / 1000)}`, category: 'system', severity: 'info', title: `Feed recovered: ${label}`, detail: prev?.since ? `Down for ${Math.round((h.since - prev.since) / 60000)} min` : undefined, source: 'fusion' }));
 });
 let transitDown = false;
 function transitHealth(out: Draft[]) {
   const stale = transitState.lastOk ? Date.now() - transitState.lastOk > 3 * 60_000 : false;
   if (stale !== transitDown) {
     transitDown = stale;
-    sysQueue.push(ev({ id: `system:translink-vehicles:${now()}`, category: 'system', severity: stale ? 'high' : 'info', title: stale ? 'TransLink realtime feed stale (> 3 min)' : 'TransLink realtime feed recovered', detail: transitState.lastError || undefined, source: 'fusion' }));
+    sysPush('translink-vehicles', stale, ev({ id: `system:translink-vehicles:${now()}`, category: 'system', severity: stale ? 'high' : 'info', title: stale ? 'TransLink realtime feed stale (> 3 min)' : 'TransLink realtime feed recovered', detail: transitState.lastError || undefined, source: 'fusion' }));
   }
   out.push(...sysQueue.splice(0));
 }
@@ -315,7 +321,13 @@ export function derive() {
   }
   const sysIds = new Set<string>();
   for (const [id, e] of log) {
-    if (e.category === 'system') { sysIds.add(id); e.active = t - e.time < 3600; } // system notices: "active" for 1 h
+    if (e.category === 'system') {
+      // "down" notices stay active until the source recovers; recovery notices are active for 10 min
+      sysIds.add(id);
+      const active = e.severity === 'info' ? t - e.time < 600 : [...openDown.values()].includes(id);
+      if (e.active && !active) e.ended = t;
+      e.active = active;
+    }
     else if (!seen.has(id) && e.active) { e.active = false; e.ended = t; }
     if (!e.active && t - (e.ended ?? e.updated ?? e.time) > KEEP_S) (log.delete(id), baseline.delete(id));
   }
