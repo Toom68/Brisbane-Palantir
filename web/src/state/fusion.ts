@@ -73,9 +73,18 @@ export async function loadBrief(signal?: AbortSignal) {
     fusion.set({ brief: b, briefState: 'ready', briefError: undefined });
   } catch (e) {
     if (signal?.aborted) return;
-    fusion.set({ briefState: 'error', briefError: e instanceof Error ? e.message : String(e) });
+    const msg = e instanceof Error ? e.message : String(e);
+    // Server still warming up (fresh launch): keep showing "compiling" and retry soon instead of waiting a full poll.
+    if (!fusion.get().brief && /\b503\b|warming/i.test(msg)) {
+      fusion.set({ briefState: 'loading' });
+      clearTimeout(briefRetry);
+      briefRetry = setTimeout(() => void loadBrief(), 5000);
+      return;
+    }
+    fusion.set({ briefState: 'error', briefError: msg });
   }
 }
+let briefRetry: ReturnType<typeof setTimeout> | undefined;
 
 function ingest(list: IntelEvent[], generated?: number) {
   const prev = new Set(fusion.get().events.map((e) => e.id));

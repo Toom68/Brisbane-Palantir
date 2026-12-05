@@ -48,7 +48,7 @@ export function BriefApp() {
       <div className="brief-inner">
         {!brief ? (
           <div className="empty" style={{ paddingTop: 80 }}>
-            {state === 'error' ? `Situation report unavailable: ${err}` : 'Compiling situation report…'}
+            {state === 'error' ? `Situation report unavailable: ${err}` : 'Compiling situation report… (first launch can take up to a minute)'}
           </div>
         ) : (
           <BriefBody b={brief} now={now} />

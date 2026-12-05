@@ -116,6 +116,16 @@ fn log_path(app: &AppHandle) -> PathBuf {
     dir.join("server.log")
 }
 
+/// Appends a timestamped line to `<log dir>/shell.log` (desktop-shell diagnostics, e.g. update checks).
+fn shell_log(app: &AppHandle, msg: &str) {
+    let path = log_path(app).with_file_name("shell.log");
+    let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
+    eprintln!("[shell] {msg}");
+}
+
 fn spawn_server(app: &AppHandle, port: u16, share: bool) -> Result<Child, String> {
     let res = plain(app.path().resource_dir().map_err(|e| e.to_string())?);
     let data = plain(app.path().app_data_dir().map_err(|e| e.to_string())?);
@@ -316,6 +326,11 @@ fn check_updates(app: AppHandle, interactive: bool) {
             Ok(Some(update))
         }
         .await;
+        match &result {
+            Ok(Some(u)) => shell_log(&app, &format!("update check: {} available (current {})", u.version, u.current_version)),
+            Ok(None) => shell_log(&app, "update check: up to date"),
+            Err(e) => shell_log(&app, &format!("update check failed: {e}")),
+        }
         match result {
             Ok(Some(update)) => {
                 let body = update.body.clone().unwrap_or_default();
@@ -335,6 +350,7 @@ fn check_updates(app: AppHandle, interactive: bool) {
                 })
                 .await
                 .unwrap_or(false);
+                shell_log(&app, &format!("update prompt answered: install={install}"));
                 if !install {
                     return;
                 }
