@@ -21,6 +21,7 @@ Map-based ops console aggregating every Brisbane open dataset we can find, plus 
 - Dev (both): `npm run dev`
 - Typecheck: `npm run typecheck`
 - Build web: `npm run build`; production: `npm run build && npm start` (server serves `web/dist`).
+- Local/Wi-Fi launcher (macOS): `scripts/sentinel.sh [start|stop|restart|status|logs|open]` (also `npm run local`); runs detached, log in `data/run/server.log`.
 - Harvest data: `npm run harvest` (or `harvest:gtfs`, `harvest:bcc`, `harvest:qld`).
 
 ## Conventions
