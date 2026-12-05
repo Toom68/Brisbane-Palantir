@@ -1,0 +1,84 @@
+name: Release desktop app
+
+# Push a tag like v0.2.0 (matching desktop/src-tauri/tauri.conf.json "version") to build installers for
+# macOS (Apple Silicon + Intel), Windows and Linux, publish them as a GitHub Release, and update the
+# auto-updater manifest (latest.json) that installed apps poll.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - run: npm ci
+
+      - name: Build web app, bundle server, fetch Node sidecar
+        run: |
+          npm run build
+          node scripts/desktop/bundle-server.mjs
+          node scripts/desktop/fetch-node.mjs ${{ matrix.target }}
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        with:
+          projectPath: desktop/src-tauri
+          tauriScript: npx tauri
+          args: --target ${{ matrix.target }}
+          tagName: ${{ github.ref_name }}
+          releaseName: Brisbane Sentinel ${{ github.ref_name }}
+          releaseBody: |
+            ## Download
+            - **macOS (Apple Silicon M1–M4):** `Brisbane.Sentinel_*_aarch64.dmg`
+            - **macOS (Intel):** `Brisbane.Sentinel_*_x64.dmg`
+            - **Windows:** `Brisbane.Sentinel_*_x64-setup.exe`
+            - **Linux:** `.AppImage` (any distro) or `.deb` (Debian/Ubuntu)
+
+            The app updates itself: it checks for new versions on launch, or via the tray menu → *Check for Updates…*.
+
+            ### First launch
+            The app isn't signed with a paid Apple/Microsoft certificate, so the OS warns the first time:
+            - **macOS:** open the app, then *System Settings → Privacy & Security → Open Anyway*.
+              Or run `xattr -dr com.apple.quarantine "/Applications/Brisbane Sentinel.app"`.
+            - **Windows:** on the SmartScreen prompt click *More info → Run anyway*.
+
+            The first start downloads the TransLink timetable and builds data catalogs (about a minute or two).
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true

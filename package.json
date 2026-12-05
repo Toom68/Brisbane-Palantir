@@ -19,6 +19,13 @@
     "harvest:intel": "tsx scripts/intel/harvest.ts",
     "harvest": "npm run harvest:gtfs && npm run harvest:bcc && npm run harvest:qld && npm run harvest:intel",
     "local": "bash scripts/sentinel.sh",
-    "local:stop": "bash scripts/sentinel.sh stop"
+    "local:stop": "bash scripts/sentinel.sh stop",
+    "desktop:prepare": "npm run build && node scripts/desktop/bundle-server.mjs && node scripts/desktop/fetch-node.mjs",
+    "desktop:dev": "npm run desktop:prepare && cd desktop/src-tauri && tauri dev",
+    "desktop:build": "npm run desktop:prepare && cd desktop/src-tauri && tauri build --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.6",
+    "esbuild": "^0.28.2"
   }
 }

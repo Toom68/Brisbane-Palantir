@@ -1,0 +1,69 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Brisbane Sentinel",
+  "mainBinaryName": "brisbane-sentinel",
+  "version": "0.1.0",
+  "identifier": "io.github.toom68.brisbanesentinel",
+  "build": {
+    "frontendDist": "../splash"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    },
+    "withGlobalTauri": false
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg",
+      "nsis",
+      "appimage",
+      "deb"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/sentinel-node"
+    ],
+    "resources": {
+      "../resources/server/": "server/",
+      "../../web/dist/": "web/"
+    },
+    "createUpdaterArtifacts": true,
+    "publisher": "Toom68",
+    "homepage": "https://github.com/Toom68/Brisbane-Sentinel",
+    "category": "Utility",
+    "shortDescription": "Open-source intelligence console for Brisbane",
+    "longDescription": "Live TransLink vehicle tracking, traffic, aviation, weather and hazards, plus thousands of Brisbane open datasets in one entity-centric map console.",
+    "copyright": "Data \u00a9 respective publishers (mostly CC BY 4.0); OpenStreetMap \u00a9 contributors (ODbL).",
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": false,
+      "minimumSystemVersion": "11.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDhGQjdFN0I1NkI0QjQxRjYKUldUMlFVdHJ0ZWUzajlMQW1KeFBQN0J6b1d1TE1qd3h0elpNQi9PNElOVTJXSUlYVzZqdTZxV20K",
+      "endpoints": [
+        "https://github.com/Toom68/Brisbane-Sentinel/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

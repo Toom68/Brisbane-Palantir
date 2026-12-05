@@ -27,7 +27,18 @@ bushfires, power outages, air quality, dam levels and ED wait times.
   - Each local copy is re-downloaded once a day.
   - Huge layers (parcels, addresses, contours) are queried for the current map view only.
 
-## Quick start
+## Desktop app (macOS, Windows, Linux)
+Download the installer for your OS from the
+[latest release](https://github.com/Toom68/Brisbane-Sentinel/releases/latest). The app bundles its own server,
+updates itself, and can share itself to phones on your Wi-Fi from the tray menu (*Share on Wi-Fi*).
+
+First launch: the app isn't signed with paid certificates, so macOS asks you to allow it under
+*System Settings → Privacy & Security → Open Anyway*, and Windows SmartScreen needs *More info → Run anyway*.
+
+Build it yourself: install Rust (https://rustup.rs), then `npm install && npm run desktop:build`
+(output in `desktop/src-tauri/target/release/bundle/`).
+
+## Quick start (server + browser)
 Requires Node 22+ (developed on Node 26).
 
 ```bash

@@ -378,7 +378,8 @@ export async function build({ force = false, keepZip = false } = {}) {
   return meta;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const realpath = (p: string) => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
+if (process.argv[1] && realpath(process.argv[1]) === realpath(fileURLToPath(import.meta.url))) {
   const args = process.argv.slice(2);
   build({ force: args.includes('--force'), keepZip: args.includes('--keep-zip') })
     .then(() => process.exit(0))

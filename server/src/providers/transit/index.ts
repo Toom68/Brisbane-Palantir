@@ -26,10 +26,12 @@ function reload() {
 }
 
 // Run scripts/gtfs/build.ts in a child process (keeps the parse's memory/CPU out of the server process).
+// The desktop build points GTFS_BUILD_SCRIPT at the bundled builder (plain node, no tsx loader).
+const BUILD_SCRIPT = process.env.GTFS_BUILD_SCRIPT ?? 'scripts/gtfs/build.ts';
 function runBuild(force = false): Promise<boolean> {
   building ??= new Promise<boolean>((resolve) => {
-    log('running GTFS build (scripts/gtfs/build.ts)…');
-    const child = spawn(process.execPath, [...process.execArgv.filter((a) => !a.startsWith('--inspect')), 'scripts/gtfs/build.ts', ...(force ? ['--force'] : [])], { cwd: ROOT, stdio: 'inherit' });
+    log(`running GTFS build (${BUILD_SCRIPT})…`);
+    const child = spawn(process.execPath, [...process.execArgv.filter((a) => !a.startsWith('--inspect')), BUILD_SCRIPT, ...(force ? ['--force'] : [])], { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'] });
     child.on('error', (err) => { log('build spawn failed', err.message); resolve(false); });
     child.on('exit', (code) => resolve(code === 0));
   }).finally(() => { building = null; });

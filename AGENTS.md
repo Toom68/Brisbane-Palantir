@@ -13,6 +13,12 @@ Map-based ops console aggregating every Brisbane open dataset we can find, plus 
 - `web/` — Vite + React + MapLibre GL client on port 5173 (`npm run dev:web`), proxies `/api` to 8787 (override with `API_TARGET`).
   Entity-centric shell: apps BRIEF/MAP/EVENTS/GRAPH/CASES/DATA (`src/apps`), omnibox + banner (`src/shell`), dossiers (`src/dossier`).
   Dev-only fusion mock (`src/dev/fusionMock.ts`) kicks in only under `npm run dev` when fusion is unreachable; `?nomock` disables it.
+- `desktop/` — Tauri v2 desktop shell (Rust, `desktop/src-tauri/src/lib.rs`). It runs the bundled server as a sidecar
+  (`sentinel-node` = official Node binary + `desktop/resources/server/server.mjs` built by esbuild) with
+  DATA_DIR = OS app-data dir, shows `desktop/splash/` until `/api/health` is up, then loads `http://127.0.0.1:<port>/`.
+  Tray: Share on Wi-Fi (binds 0.0.0.0), Open in browser, Check for updates, Show server log. Updater = tauri-plugin-updater
+  against GitHub Releases `latest.json`; updater private key lives at `~/.tauri/brisbane-sentinel.key` (back it up — losing it
+  means installed apps can't verify new updates) and in the repo secret `TAURI_SIGNING_PRIVATE_KEY`.
 - `scripts/<source>/` — offline harvesters that write into `data/` (gitignored).
 - `data/` — generated data. NOT committed.
 
@@ -22,6 +28,10 @@ Map-based ops console aggregating every Brisbane open dataset we can find, plus 
 - Typecheck: `npm run typecheck`
 - Build web: `npm run build`; production: `npm run build && npm start` (server serves `web/dist`).
 - Local/Wi-Fi launcher (macOS): `scripts/sentinel.sh [start|stop|restart|status|logs|open]` (also `npm run local`); runs detached, log in `data/run/server.log`.
+- Desktop: `npm run desktop:build` (needs Rust; `~/.cargo/bin` on PATH) → `desktop/src-tauri/target/release/bundle/`;
+  `npm run desktop:dev` for a dev shell. Release: bump `version` in `desktop/src-tauri/tauri.conf.json` (+ Cargo.toml),
+  commit, `git tag vX.Y.Z && git push origin vX.Y.Z` → `.github/workflows/release.yml` builds macOS arm64/x64, Windows, Linux.
+  Server env used by the shell: PORT, HOST, DATA_DIR, WEB_DIST, SENTINEL_ROOT, GTFS_BUILD_SCRIPT, SENTINEL_PARENT_WATCH.
 - Harvest data: `npm run harvest` (or `harvest:gtfs`, `harvest:bcc`, `harvest:qld`).
 
 ## Conventions

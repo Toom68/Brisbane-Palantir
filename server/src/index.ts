@@ -17,6 +17,7 @@ import { fusionProvider } from './providers/fusion/index.ts';
 
 const providers: Provider[] = [transitProvider, feedsProvider, bccProvider, qldProvider, intelProvider, fusionProvider];
 const PORT = Number(process.env.PORT ?? 8787);
+const HOST = process.env.HOST ?? '0.0.0.0';
 
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 await app.register(cors, { origin: true });
@@ -43,7 +44,7 @@ app.get('/api/catalog', async () => {
 
 for (const p of providers) await app.register(async (scope) => p.routes(scope));
 
-const webDist = path.join(ROOT, 'web/dist');
+const webDist = process.env.WEB_DIST ?? path.join(ROOT, 'web/dist');
 if (fs.existsSync(webDist)) {
   await app.register(fastifyStatic, { root: webDist, wildcard: true });
   app.setNotFoundHandler((req, reply) =>
@@ -51,7 +52,18 @@ if (fs.existsSync(webDist)) {
   );
 }
 
-await app.listen({ port: PORT, host: '0.0.0.0' });
+await app.listen({ port: PORT, host: HOST });
+
+const shutdown = () => {
+  app.close().finally(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+};
+process.once('SIGTERM', shutdown);
+process.once('SIGINT', shutdown);
+// Desktop sidecar: exit when the parent app goes away (its end of our stdin pipe closes).
+if (process.env.SENTINEL_PARENT_WATCH === '1') {
+  process.stdin.on('end', shutdown).on('error', shutdown).resume();
+}
 startDailyRefresh((msg) => app.log.info(msg));
 
 // Init providers in the background so the server is reachable immediately.
