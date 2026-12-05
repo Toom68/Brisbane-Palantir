@@ -1860,10 +1860,16 @@ table.case-table td {
   }
 }
 
+.map-toolbar {
+  align-items: center;
+}
+/* Lives inside .map-toolbar so it flows (and wraps) with the toolbar instead of overlapping it. */
 .follow-pill {
-  left: 12px;
+  position: static;
   transform: none;
-  top: 10px;
+  height: 26px;
+  box-sizing: border-box;
+  white-space: nowrap;
 }
 
 .d-img {

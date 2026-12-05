@@ -257,8 +257,8 @@ class Overlays {
           'text-size': 11,
           'text-anchor': 'left',
           'text-offset': [1.6, -0.9],
+          // Always shown, but reserves its space so stop/feature labels move or hide instead of overlapping it.
           'text-allow-overlap': true,
-          'text-ignore-placement': true,
           'text-max-width': 18,
         },
         paint: { 'text-color': text, 'text-halo-color': halo, 'text-halo-width': 1.6 },

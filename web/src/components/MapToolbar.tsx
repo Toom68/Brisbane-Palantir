@@ -16,6 +16,14 @@ export function MapToolbar() {
   return (
     <>
       <div className="map-toolbar">
+        {following && selVehicle && (
+          <div className="follow-pill">
+            ◉ Tracking vehicle
+            <button className="icon-btn" title="Stop following" onClick={() => app.set({ following: false })}>
+              ×
+            </button>
+          </div>
+        )}
         <div className="seg">
           {BASEMAPS.map((b) => (
             <button key={b.id} className={basemap === b.id ? 'on' : ''} onClick={() => app.set({ basemap: b.id })}>
@@ -49,14 +57,6 @@ export function MapToolbar() {
         <button className="zoom-hint" onClick={() => mapCtl.map.easeTo({ zoom: minZ + 0.1 })} title={zoomHidden.map(([id]) => id).join('\n')}>
           {zoomHidden.length} layer{zoomHidden.length > 1 ? 's' : ''} hidden at this scale — zoom in to ≥ {minZ} to view
         </button>
-      )}
-      {following && selVehicle && (
-        <div className="follow-pill">
-          ◉ Tracking vehicle
-          <button className="icon-btn" title="Stop following" onClick={() => app.set({ following: false })}>
-            ×
-          </button>
-        </div>
       )}
     </>
   );
