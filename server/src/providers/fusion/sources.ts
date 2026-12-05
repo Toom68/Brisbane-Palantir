@@ -89,7 +89,7 @@ export async function arcgis(url: string, params: Record<string, string | number
   return agsCache.get(`${url}?${body}`, async () => {
     const res = await fetch(`${url}/query`, {
       method: 'POST', body, signal: AbortSignal.timeout(15000),
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Mozilla/5.0 (BrisbanePalantir/1.0; fusion)' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Mozilla/5.0 (BrisbaneSentinel/1.0; fusion)' },
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const j = await res.json();

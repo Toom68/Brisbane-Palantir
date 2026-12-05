@@ -32,7 +32,7 @@ export function TopBar() {
       <div className="brand">
         <LogoMark />
         <span className="brand-name">
-          BRISBANE <b>PALANTIR</b>
+          BRISBANE <b>SENTINEL</b>
         </span>
       </div>
       <div className="crumb">

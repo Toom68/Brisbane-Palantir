@@ -8,7 +8,7 @@ import type { FC, QldLayer } from '../types.ts';
 export { BRISBANE_BBOX } from '../types.ts';
 export const OUT = dataPath('qld'); // builder state only (probe memos); layer data lives in data/cache/qld-*
 export const FORCE = process.argv.includes('--force');
-export const UA = 'Mozilla/5.0 (BrisbanePalantir/1.0; open-data harvester)';
+export const UA = 'Mozilla/5.0 (BrisbaneSentinel/1.0; open-data harvester)';
 
 export const log = (...a: unknown[]) => console.log(`[qld ${new Date().toISOString().slice(11, 19)}]`, ...a);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

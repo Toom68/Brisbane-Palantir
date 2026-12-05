@@ -172,7 +172,7 @@ function slim(r: EntityRef): EntityRef {
 export function exportCase(id: string) {
   const c = cases.get().cases.find((x) => x.id === id);
   if (!c) return;
-  downloadText(`${c.name.replace(/[^a-z0-9_-]+/gi, '_')}.case.json`, JSON.stringify({ format: 'brisbane-palantir-case', version: 1, case: c }, null, 2), 'application/json');
+  downloadText(`${c.name.replace(/[^a-z0-9_-]+/gi, '_')}.case.json`, JSON.stringify({ format: 'brisbane-sentinel-case', version: 1, case: c }, null, 2), 'application/json');
 }
 
 export function importCases(text: string): number {

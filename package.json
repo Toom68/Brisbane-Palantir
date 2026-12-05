@@ -1,8 +1,11 @@
 {
-  "name": "brisbane-palantir",
+  "name": "brisbane-sentinel",
   "private": true,
   "type": "module",
-  "workspaces": ["server", "web"],
+  "workspaces": [
+    "server",
+    "web"
+  ],
   "scripts": {
     "dev": "npm run dev -w server & npm run dev -w web; wait",
     "dev:server": "npm run dev -w server",
@@ -14,6 +17,8 @@
     "harvest:gtfs": "tsx scripts/gtfs/build.ts",
     "harvest:qld": "tsx scripts/qld/harvest.ts",
     "harvest:intel": "tsx scripts/intel/harvest.ts",
-    "harvest": "npm run harvest:gtfs && npm run harvest:bcc && npm run harvest:qld && npm run harvest:intel"
+    "harvest": "npm run harvest:gtfs && npm run harvest:bcc && npm run harvest:qld && npm run harvest:intel",
+    "local": "bash scripts/sentinel.sh",
+    "local:stop": "bash scripts/sentinel.sh stop"
   }
 }

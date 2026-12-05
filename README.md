@@ -1,4 +1,4 @@
-# Brisbane Palantir
+# Brisbane Sentinel
 
 An open-source intelligence console for Brisbane. It brings essentially every public dataset about the city, plus live
 feeds, into one entity-centric, map-first workspace: objects, the links between them, events, dossiers and

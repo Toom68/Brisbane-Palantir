@@ -1,4 +1,4 @@
-# Brisbane Palantir
+# Brisbane Sentinel
 
 Map-based ops console aggregating every Brisbane open dataset we can find, plus live feeds (TransLink vehicles, traffic, flights, weather, hazards).
 

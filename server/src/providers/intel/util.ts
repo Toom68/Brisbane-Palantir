@@ -16,7 +16,7 @@ export const BRISBANE: BBox = [152.65, -27.8, 153.55, -27.0];
 // Greater Brisbane + neighbouring councils (Moreton Bay, Logan, Ipswich, Redland, Gold Coast, Sunshine Coast fringe).
 export const GREATER: BBox = [152.3, -28.25, 153.6, -26.4];
 export const CAP = 5000;
-export const UA = 'BrisbanePalantir/1.0 (open-data intelligence console; intel provider)';
+export const UA = 'BrisbaneSentinel/1.0 (open-data intelligence console; intel provider)';
 export const DAY = 24 * 3600 * 1000;
 
 export interface RecQuery { limit: number; offset: number; q?: string }

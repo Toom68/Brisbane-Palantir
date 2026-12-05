@@ -39,7 +39,7 @@ async function download(force: boolean): Promise<{ changed: boolean; etag?: stri
   try { meta = JSON.parse(fs.readFileSync(out('meta.json'), 'utf8')); } catch {}
   const haveDerived = DERIVED.every((f) => fs.existsSync(out(f)));
   const zip = out('SEQ_GTFS.zip');
-  const headers: Record<string, string> = { 'user-agent': 'Mozilla/5.0 (BrisbanePalantir/1.0)' };
+  const headers: Record<string, string> = { 'user-agent': 'Mozilla/5.0 (BrisbaneSentinel/1.0)' };
   if (!force && haveDerived) {
     if (meta.etag) headers['if-none-match'] = meta.etag;
     if (meta.lastModified) headers['if-modified-since'] = meta.lastModified;

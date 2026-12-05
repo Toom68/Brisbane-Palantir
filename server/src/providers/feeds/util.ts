@@ -11,7 +11,7 @@ export type BBox = [number, number, number, number]; // w,s,e,n
 export const BRISBANE: BBox = [152.65, -27.8, 153.55, -27.0];
 export const SEQ: BBox = [151.8, -28.4, 153.65, -26.0];
 
-export const BROWSER_UA = 'Mozilla/5.0 (BrisbanePalantir/1.0)';
+export const BROWSER_UA = 'Mozilla/5.0 (BrisbaneSentinel/1.0)';
 export const fetchText = async (url: string, init?: RequestInit & { timeoutMs?: number }) => (await fetchWithTimeout(url, init)).text();
 
 // An upstream fetch cached for ttlSeconds, remembering last success time and last error (for /summary).

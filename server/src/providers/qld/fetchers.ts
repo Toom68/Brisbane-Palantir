@@ -7,7 +7,7 @@ import { BRISBANE_BBOX, type BBox, type FC, type Upstream } from './types.ts';
 
 export const STATIC_CAP = 20000;
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-const OVERPASS_UA = 'BrisbanePalantir/1.0 (open-data harvester)'; // overpass-api.de rejects browser-like UAs (406)
+const OVERPASS_UA = 'BrisbaneSentinel/1.0 (open-data harvester)'; // overpass-api.de rejects browser-like UAs (406)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function overpass(q: string[], lines = false, bbox: BBox = BRISBANE_BBOX): Promise<FC & { osmBase?: string }> {

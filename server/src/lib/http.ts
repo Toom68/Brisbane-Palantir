@@ -5,7 +5,7 @@ export async function fetchWithTimeout(url: string, init: RequestInit & { timeou
   const res = await fetch(url, {
     ...rest,
     signal: AbortSignal.timeout(timeoutMs),
-    headers: { 'user-agent': 'Mozilla/5.0 (BrisbanePalantir/1.0)', ...(rest.headers ?? {}) },
+    headers: { 'user-agent': 'Mozilla/5.0 (BrisbaneSentinel/1.0)', ...(rest.headers ?? {}) },
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return res;

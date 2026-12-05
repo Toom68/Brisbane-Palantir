@@ -91,7 +91,7 @@ export const fusionProvider: Provider = {
 
   catalog(): LayerEntry[] {
     return [{
-      id: 'fusion:events', provider: 'fusion', source: 'Brisbane Palantir fusion', title: 'Fused intelligence events', theme: 'Intelligence',
+      id: 'fusion:events', provider: 'fusion', source: 'Brisbane Sentinel fusion', title: 'Fused intelligence events', theme: 'Intelligence',
       description: 'Unified, deduplicated, severity-ranked event stream fused from traffic, transit, aviation, power, hazards, weather, health and crime feeds (last 24 h). Colour by severity.',
       kind: 'live', geometry: 'point', dataUrl: '/api/fusion/events.geojson?active=1', refreshSeconds: 30, color: '#e67e22', featureCount: queryEvents({ active: true }).filter((e) => e.lon !== undefined).length,
       fields: [{ name: 'title', label: 'Event' }, { name: 'severity', label: 'Severity' }, { name: 'category', label: 'Category' }, { name: 'source', label: 'Source' }, { name: 'time', label: 'First seen', type: 'date' }],
